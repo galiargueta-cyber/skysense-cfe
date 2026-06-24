@@ -212,7 +212,29 @@ tr:last-child td{border-bottom:none}
     <div class="toolbar">
       <div class="toolbar-left"><h1>Dashboard de Tendencias</h1><p id="home-sub">Cargando&#8230;</p></div>
       <div class="toolbar-right">
-        <select class="fsel" id="yr-home" onchange="applyYearFilter()"><option value="all">Todos los a&#241;os</option></select>
+        <div id="date-range-wrap" style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap">
+          <span style="font-size:11px;font-weight:600;color:#64748B;white-space:nowrap">Desde</span>
+          <select class="fsel" id="dr-from-mo" onchange="applyDateRange()" style="padding:5px 7px;min-width:62px">
+            <option value="">Mes</option>
+            <option>ENE</option><option>FEB</option><option>MAR</option><option>ABR</option>
+            <option>MAY</option><option>JUN</option><option>JUL</option><option>AGO</option>
+            <option>SEP</option><option>OCT</option><option>NOV</option><option>DIC</option>
+          </select>
+          <select class="fsel" id="dr-from-yr" onchange="applyDateRange()" style="padding:5px 7px;min-width:68px">
+            <option value="">A&#241;o</option>
+          </select>
+          <span style="font-size:11px;font-weight:600;color:#64748B;white-space:nowrap">Hasta</span>
+          <select class="fsel" id="dr-to-mo" onchange="applyDateRange()" style="padding:5px 7px;min-width:62px">
+            <option value="">Mes</option>
+            <option>ENE</option><option>FEB</option><option>MAR</option><option>ABR</option>
+            <option>MAY</option><option>JUN</option><option>JUL</option><option>AGO</option>
+            <option>SEP</option><option>OCT</option><option>NOV</option><option>DIC</option>
+          </select>
+          <select class="fsel" id="dr-to-yr" onchange="applyDateRange()" style="padding:5px 7px;min-width:68px">
+            <option value="">A&#241;o</option>
+          </select>
+          <button id="btn-clear-dr" class="btn btn-sm btn-outline" onclick="clearDateRange()" style="display:none;padding:5px 8px">&#10005;</button>
+        </div>
         <select class="fsel" id="grp-home" onchange="buildPills();updateCharts()">
           <option value="all">Todos los grupos</option>
           <option value="INDUSTRIALES">INDUSTRIALES</option>
@@ -640,15 +662,35 @@ function toggleGroup(grp){
   const body=document.getElementById('grp-'+grp),arr=document.getElementById('garr-'+grp);
   const c=body.classList.toggle('collapsed');arr.innerHTML=c?'&#9658;':'&#9660;';
 }
-/* Year filter */
-function buildYearFilter(){
-  const sel=document.getElementById('yr-home');sel.innerHTML='<option value="all">Todos los años</option>';
-  getYears().forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;sel.appendChild(o);});
+/* Date range filter */
+function buildDateRange(){
+  const yrs=getYears();
+  ['dr-from-yr','dr-to-yr'].forEach(id=>{
+    const sel=document.getElementById(id);
+    sel.innerHTML='<option value="">Año</option>';
+    yrs.forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;sel.appendChild(o);});
+  });
 }
-function applyYearFilter(){
-  const yr=document.getElementById('yr-home').value;
-  filteredMonths=yr==='all'?null:allMonths().filter(m=>m.endsWith(yr.slice(2)));updateCharts();
+function applyDateRange(){
+  const fMo=document.getElementById('dr-from-mo').value;
+  const fYr=document.getElementById('dr-from-yr').value;
+  const tMo=document.getElementById('dr-to-mo').value;
+  const tYr=document.getElementById('dr-to-yr').value;
+  const hasFrom=fMo&&fYr, hasTo=tMo&&tYr;
+  document.getElementById('btn-clear-dr').style.display=(hasFrom||hasTo)?'':'none';
+  if(!hasFrom&&!hasTo){filteredMonths=null;updateCharts();return;}
+  const fromOrd=hasFrom?moOrder(fMo+' '+fYr.slice(2)):-Infinity;
+  const toOrd=hasTo?moOrder(tMo+' '+tYr.slice(2)):Infinity;
+  filteredMonths=allMonths().filter(m=>{const o=moOrder(m);return o>=fromOrd&&o<=toOrd;});
+  updateCharts();
 }
+function clearDateRange(){
+  ['dr-from-mo','dr-from-yr','dr-to-mo','dr-to-yr'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('btn-clear-dr').style.display='none';
+  filteredMonths=null;updateCharts();
+}
+function buildYearFilter(){buildDateRange();}
+function applyYearFilter(){}
 function getVisSheets(){
   const gf=document.getElementById('grp-home').value;
   return new Set(sheets.filter(s=>activeSheets.has(s)&&(gf==='all'||GROUPS[gf]?.has(s))));
@@ -913,7 +955,17 @@ function buildCharts(){
       responsive:true,maintainAspectRatio:false,
       plugins:{
         legend:{display:true,position:'top',labels:{font:{size:11},boxWidth:14,padding:12}},
-        tooltip:{callbacks:{label:ctx=>`  ${ctx.dataset.label}: ${ctx.parsed.y!==null?ctx.parsed.y.toLocaleString('es-MX',{maximumFractionDigits:0}):'—'}`}}
+        tooltip:{callbacks:{
+          label:ctx=>`  ${ctx.dataset.label}: ${ctx.parsed.y!==null?ctx.parsed.y.toLocaleString('es-MX',{maximumFractionDigits:0}):'—'}`,
+          afterBody:items=>{
+            const idx=items[0].dataIndex;
+            const ds=items[0].chart.data.datasets;
+            const barDs=ds.filter(d=>d.type==='bar'||!d.type);
+            const total=barDs.reduce((s,d)=>{const v=d.data[idx];return s+(isNum(v)?v:0);},0);
+            if(total>0)return[`  ── Total kWh: ${total.toLocaleString('es-MX',{maximumFractionDigits:0})}`];
+            return[];
+          }
+        }}
       },
       scales:{
         x:{grid:{display:false},ticks:{font:{size:10}},stacked:true},
@@ -1243,7 +1295,7 @@ try {
     showPage,buildPills,updateCharts,toggleSidebar,selectAllPills,
     showPreview,addMonthToDashboard,renderDetail,buildKPIs,buildCharts,
     buildYearFilter,buildSidebar,toggleEditMode,toggleYoY,setMode,
-    applyYearFilter,applyDetailYr,applySearch,clearSearch,applyGroupChange,
+    applyYearFilter,applyDateRange,clearDateRange,buildDateRange,applyDetailYr,applySearch,clearSearch,applyGroupChange,
     downloadCSV,loadFiles,openGroupMenu,selectGroup,showDetail,toggleGroup,
     saveLayout,moveToGroup,onDragStart,onDragEnd,onDragOver
   };
